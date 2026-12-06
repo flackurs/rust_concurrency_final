@@ -309,3 +309,89 @@ fn compare_solution_with_baseline() {
         100.0 * (baseline - candidate) / baseline
     );
 }
+
+// Policy tests: an `Io` job that arrived at time zero, followed by a `Cpu` job.
+fn io_then_cpu() -> Solution {
+    let mut policy = Solution::default();
+    for (id, kind, cpu_cost) in [(1, TaskKind::Io, 10), (2, TaskKind::Cpu, 35)] {
+        policy.push(WaitingTask {
+            task: Task {
+                id,
+                kind,
+                duration_ms: 20,
+                cpu_cost,
+            },
+            arrived_at: Duration::ZERO,
+        });
+    }
+    policy
+}
+
+fn next_id(slots: usize, budget: u32, now_ms: u64) -> Option<u32> {
+    io_then_cpu()
+        .pop(Capacity { slots, budget }, Duration::from_millis(now_ms))
+        .map(|job| job.task.id)
+}
+
+#[test]
+fn cpu_has_priority() {
+    assert_eq!(next_id(8, 100, 100), Some(2));
+}
+
+#[test]
+fn io_fills_gaps() {
+    assert_eq!(next_id(1, 30, 100), Some(1));
+}
+
+#[test]
+fn overdue_io_goes_first() {
+    assert_eq!(next_id(8, 100, 1001), Some(1));
+}
+
+#[test]
+fn overdue_io_that_does_not_fit_holds_back_other_jobs() {
+    // 5 units are too few for the overdue `Io` job, so nothing is sent.
+    assert_eq!(next_id(1, 5, 1001), None);
+}
+
+#[test]
+fn nothing_without_a_free_worker() {
+    assert_eq!(next_id(0, 100, 100), None);
+}
+
+// Regression tests for the three reported problems.
+#[test]
+fn jobs_run_at_the_same_time() {
+    let mut queue = tasks(8, 10);
+    for task in &mut queue {
+        task.duration_ms = 200;
+    }
+    let result = run_tasks(queue, Duration::ZERO);
+    let overlap = result.tasks.iter().enumerate().any(|(i, a)| {
+        result.tasks[i + 1..]
+            .iter()
+            .any(|b| a.start < b.finish && b.start < a.finish)
+    });
+    assert!(overlap, "no two jobs ran at the same time");
+}
+
+#[test]
+fn many_cpu_jobs_never_exceed_the_budget() {
+    let mut queue = tasks(10, 35);
+    for task in &mut queue {
+        task.kind = TaskKind::Cpu;
+        task.duration_ms = 100;
+    }
+    let result = run_tasks(queue, Duration::ZERO);
+    assert_eq!(result.counters.completed, 10);
+    assert!(result.counters.peak_cpu <= CPU_BUDGET);
+    assert!(result.counters.peak_workers <= 2);
+}
+
+#[test]
+fn job_after_a_long_pause_still_finishes() {
+    let arrival_times = vec![Duration::ZERO, Duration::from_millis(500)];
+    let result = run_tasks_at(tasks(2, 10), arrival_times);
+    assert_eq!(result.counters.completed, 2);
+    assert_eq!(result.tasks.len(), 2);
+}

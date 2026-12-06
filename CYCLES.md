@@ -37,6 +37,32 @@ If Cpu jobs keep arriving, an older Io job could be passed over repeatedly becau
 
 I would then run cargo test --all-targets and the comparison against Baseline several times, since each workload is random. I would compare total completion time, average wait, and the longest wait for each job type, while checking that the budget never exceeds 100 and all 1,000 jobs finish. To check the bug fixes, I would confirm that several jobs run at the same time, that many Cpu jobs arriving at once never push the budget over 100, and that a job arriving after a long pause still finishes.
 
+#### Results:
+Attempt 1:
+
+After running: ```cargo test --all-targets```
+
+test result: ok. 25 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.63s
+
+After running : ```cargo run --release```
+
+Completed 1000 tasks in 45.27 s
+Average wait: 6351.82 ms; average turnaround: 6549.30 ms
+Peak reserved slots: 8/8; peak budget: 100/100
+Final reserved slots: 0; final budget: 0
+all 1000 jobs done, budget ok :)
+Saved 1000 task records and 425 monitor samples to runs/1796517823393-27120
+
+After running: ```cargo test --release compare_solution_with_baseline -- --ignored --nocapture```
+
+Baseline records: runs/1796517972218-1668 | Solution records: runs/1796518020363-1668
+Same 1000 jobs | baseline 40.964 s | solution 48.139 s | time saved -17.51%
+test tests::compare_solution_with_baseline ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 25 filtered out; finished in 89.12s
+
+It seems that all tests passed which I'm assuming is a good thing and in the 1000 task run it did not use more than 8 workers nor more than 100 budget units, suggesting the implementation fixed the budget bug. However for this run, my implementation was 17.51% slower than the Basline. I'm not sure what the reason could be.
+
 ### Step 3, Discourse:
 
 ### Step 4, Reflections:
