@@ -63,6 +63,32 @@ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 25 filtered out; fin
 
 It seems that all tests passed which I'm assuming is a good thing and in the 1000 task run it did not use more than 8 workers nor more than 100 budget units, suggesting the implementation fixed the budget bug. However for this run, my implementation was 17.51% slower than the Basline. I'm not sure what the reason could be.
 
+Attempt 2:
+
+My first policy was slower than Baseline, so I changed it. Cpu jobs still go first when they fit, but while a Cpu job is waiting, at most three Io jobs can run. This keeps room for two Cpu jobs, since three Io jobs use 30 units and two Cpu jobs use 70. I also removed the 1-second waiting rule.
+
+After running: ```cargo test --all-targets```
+
+test result: ok. 24 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.75s
+
+After running : ```cargo run --release```
+
+Completed 1000 tasks in 38.77 s
+Average wait: 10086.02 ms; average turnaround: 10296.66 ms
+Peak reserved slots: 8/8; peak budget: 100/100
+Final reserved slots: 0; final budget: 0
+all 1000 jobs done, budget ok :)
+Saved 1000 task records and 358 monitor samples to runs/1796523384581-27636
+
+After running: ```cargo test --release compare_solution_with_baseline -- --ignored --nocapture```
+
+Baseline records: runs/1796523497494-28068 | Solution records: runs/1796523534990-28068
+Same 1000 jobs | baseline 39.661 s | solution 37.491 s | time saved +5.47%
+test tests::compare_solution_with_baseline ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 24 filtered out; finished in 77.16s
+
+These results seem to suggest reservin room for two Cpu tasks actually helped prevent them from piling up near the end. However, the average wait time did go up by a few seconds. This could a tradeoff of optimizing the completion time and reducing job wait time. I think I will stick with this implementation for now but I believe there could be other areas of improvement.
 ### Step 3, Discourse:
 
 ### Step 4, Reflections:

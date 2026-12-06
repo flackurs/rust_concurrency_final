@@ -327,36 +327,34 @@ fn io_then_cpu() -> Solution {
     policy
 }
 
-fn next_id(slots: usize, budget: u32, now_ms: u64) -> Option<u32> {
+fn next_id(slots: usize, budget: u32) -> Option<u32> {
     io_then_cpu()
-        .pop(Capacity { slots, budget }, Duration::from_millis(now_ms))
+        .pop(Capacity { slots, budget }, Duration::ZERO)
         .map(|job| job.task.id)
 }
 
 #[test]
 fn cpu_has_priority() {
-    assert_eq!(next_id(8, 100, 100), Some(2));
+    assert_eq!(next_id(8, 100), Some(2));
 }
 
 #[test]
-fn io_fills_gaps() {
-    assert_eq!(next_id(1, 30, 100), Some(1));
+fn io_fills_the_gap_beside_two_cpu_jobs() {
+    // Two `Cpu` jobs are running.
+    assert_eq!(next_id(6, 30), Some(1));
 }
 
 #[test]
-fn overdue_io_goes_first() {
-    assert_eq!(next_id(8, 100, 1001), Some(1));
-}
-
-#[test]
-fn overdue_io_that_does_not_fit_holds_back_other_jobs() {
-    // 5 units are too few for the overdue `Io` job, so nothing is sent.
-    assert_eq!(next_id(1, 5, 1001), None);
+fn io_leaves_room_for_a_second_cpu_job() {
+    // One `Cpu` and three `Io` jobs are running.
+    assert_eq!(next_id(4, 35), Some(2));
+    // Seven `Io` jobs are running: `Cpu` does not fit, and no more `Io` is sent.
+    assert_eq!(next_id(1, 30), None);
 }
 
 #[test]
 fn nothing_without_a_free_worker() {
-    assert_eq!(next_id(0, 100, 100), None);
+    assert_eq!(next_id(0, 20), None);
 }
 
 // Regression tests for the three reported problems.

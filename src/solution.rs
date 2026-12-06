@@ -7,15 +7,27 @@ use crate::client::recording::{Counters, TaskRecord};
 use crate::client::workload::{CPU_BUDGET, NUM_WORKERS, Task, TaskKind};
 use crate::engine::Pool;
 
-/// An `Io` job that has waited longer than this goes before any `Cpu` job.
-const IO_WAIT_LIMIT: Duration = Duration::from_secs(1);
+/// `Io` jobs allowed to run while a `Cpu` job waits. Three of them (30 units)
+/// leave room for two `Cpu` jobs (70 units).
+const IO_LIMIT_WHILE_CPU_WAITS: usize = 3;
+const IO_COST: usize = 10;
+const CPU_COST: usize = 35;
 
-/// `Cpu` jobs first, `Io` jobs fill the gaps, with a waiting limit for `Io`.
-/// Jobs of the same kind are dispatched oldest first.
+/// `Cpu` jobs first, and `Io` jobs fill the gaps without taking the room kept
+/// for two `Cpu` jobs. Jobs of the same kind are dispatched oldest first.
 #[derive(Default)]
 pub(crate) struct Solution {
     io: VecDeque<WaitingTask>,
     cpu: VecDeque<WaitingTask>,
+}
+
+/// How many `Io` jobs are running, worked out from what is free:
+/// used = 10 * io + 35 * cpu, and running = io + cpu.
+fn running_io(free: Capacity) -> usize {
+    let running = NUM_WORKERS - free.slots;
+    let used = (CPU_BUDGET - free.budget) as usize;
+    let running_cpu = used.saturating_sub(IO_COST * running) / (CPU_COST - IO_COST);
+    running.saturating_sub(running_cpu)
 }
 
 impl Policy for Solution {
@@ -26,19 +38,12 @@ impl Policy for Solution {
         }
     }
 
-    fn pop(&mut self, free: Capacity, now: Duration) -> Option<WaitingTask> {
-        // An overdue Io job goes next. If it does not fit yet, send nothing.
-        if let Some(job) = self.io.front() {
-            if now.saturating_sub(job.arrived_at) > IO_WAIT_LIMIT {
-                return if free.fits(job) {
-                    self.io.pop_front()
-                } else {
-                    None
-                };
-            }
-        }
+    fn pop(&mut self, free: Capacity, _now: Duration) -> Option<WaitingTask> {
         if self.cpu.front().is_some_and(|job| free.fits(job)) {
             return self.cpu.pop_front();
+        }
+        if !self.cpu.is_empty() && running_io(free) >= IO_LIMIT_WHILE_CPU_WAITS {
+            return None; // keep the remaining room for a `Cpu` job
         }
         if self.io.front().is_some_and(|job| free.fits(job)) {
             return self.io.pop_front();
